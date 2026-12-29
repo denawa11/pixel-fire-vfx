@@ -205,6 +205,9 @@
     const fireCtx = fireCanvas.getContext("2d");
     const glowCanvas = document.createElement("canvas");
     const glowCtx = glowCanvas.getContext("2d");
+    // Full-frame soft diffusion layer (IG Paris / TikTok clean-bright lens style)
+    const softCanvas = document.createElement("canvas");
+    const softCtx = softCanvas.getContext("2d");
 
     const pixelSteps = [12, 16, 22];
     let pixelIdx = 1;
@@ -420,6 +423,8 @@
         fireCanvas.height = H;
         glowCanvas.width = Math.max(1, Math.round(W / 4));
         glowCanvas.height = Math.max(1, Math.round(H / 4));
+        softCanvas.width = Math.max(1, Math.round(W / 3));
+        softCanvas.height = Math.max(1, Math.round(H / 3));
       }
       // Only use cover if video orientation matches screen orientation (avoids 3x zoom!)
       const videoPortrait = vh >= vw;
@@ -488,13 +493,38 @@
         }
       }
 
-      // 2. Draw full un-cropped camera frame 1:1
+      // 2. Full-frame camera frame with clean bright IG/TikTok-style global color grade
       outCtx.save();
+      outCtx.filter = "brightness(1.10) contrast(0.96) saturate(0.88)";
       if (mirror) {
         outCtx.translate(W, 0);
         outCtx.scale(-1, 1);
       }
       outCtx.drawImage(video, 0, 0, W, H);
+      outCtx.restore();
+
+      // 2b. Full-frame lens diffusion & bright-clean layer (applies evenly to entire camera)
+      softCtx.clearRect(0, 0, softCanvas.width, softCanvas.height);
+      softCtx.filter = "blur(4px)";
+      softCtx.drawImage(outCanvas, 0, 0, softCanvas.width, softCanvas.height);
+      softCtx.filter = "none";
+
+      outCtx.save();
+      // Creamy highlight bloom & smooth skin tone (IG Paris / TikTok Bright style)
+      outCtx.globalCompositeOperation = "screen";
+      outCtx.globalAlpha = 0.16;
+      outCtx.drawImage(softCanvas, 0, 0, W, H);
+
+      // Gentle soft-light keeps eyes, hair, and details crisp while smoothing skin evenly
+      outCtx.globalCompositeOperation = "soft-light";
+      outCtx.globalAlpha = 0.24;
+      outCtx.drawImage(softCanvas, 0, 0, W, H);
+
+      // Subtle cool-ivory airiness to neutralize dull yellow indoor light
+      outCtx.globalCompositeOperation = "screen";
+      outCtx.globalAlpha = 1.0;
+      outCtx.fillStyle = "rgba(255, 248, 253, 0.08)";
+      outCtx.fillRect(0, 0, W, H);
       outCtx.restore();
 
       // 3. Fire + sparks
