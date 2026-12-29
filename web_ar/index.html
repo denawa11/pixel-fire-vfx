@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Pixel Fire AR Filter — Head Tracking VFX</title>
+  <style>
+    :root {
+      --bg: #0a0a0c;
+      --panel: rgba(18, 18, 22, 0.72);
+      --border: rgba(255, 255, 255, 0.14);
+      --accent: #ffae2b;
+      --accent-hot: #fff3b0;
+      --text: #f5f5f7;
+      --muted: #a1a1aa;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .stage-wrap {
+      position: relative;
+      width: min(100vw, 56.25dvh);
+      height: min(100dvh, 177.78vw);
+      max-width: 540px;
+      max-height: 960px;
+      border-radius: 20px;
+      overflow: hidden;
+      background: #111116;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border);
+    }
+
+    @media (max-width: 600px) {
+      .stage-wrap {
+        width: 100vw;
+        height: 100dvh;
+        max-width: none;
+        max-height: none;
+        border-radius: 0;
+      }
+    }
+
+    video {
+      display: none;
+    }
+
+    canvas#output {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+
+    .top-bar {
+      position: absolute;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: var(--panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #71717a;
+      transition: background 0.25s, box-shadow 0.25s;
+    }
+    .dot.active {
+      background: #ffb703;
+      box-shadow: 0 0 10px #ffb703;
+    }
+    .dot.recording {
+      background: #ef4444;
+      box-shadow: 0 0 10px #ef4444;
+    }
+
+    .overlay-start {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 28px;
+      background: radial-gradient(circle at 50% 35%, rgba(255, 166, 43, 0.22), rgba(10, 10, 14, 0.94) 68%);
+      z-index: 20;
+      gap: 14px;
+      transition: opacity 0.3s ease;
+    }
+
+    .overlay-start.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .overlay-start h1 {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      background: linear-gradient(135deg, #fffce0 0%, #ffd24c 52%, #ff7a18 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .overlay-start p {
+      font-size: 14px;
+      color: var(--muted);
+      max-width: 310px;
+      line-height: 1.5;
+    }
+
+    .btn-primary {
+      margin-top: 8px;
+      padding: 13px 26px;
+      border: none;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #ffe26a, #ff7b14);
+      color: #140c02;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      box-shadow: 0 8px 30px rgba(255, 138, 28, 0.4);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .btn-primary:hover { filter: brightness(1.06); transform: translateY(-1px); }
+    .btn-primary:active { transform: translateY(1px); }
+    .btn-primary:disabled { opacity: 0.6; cursor: wait; }
+
+    .controls {
+      position: absolute;
+      bottom: 14px;
+      left: 14px;
+      right: 14px;
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      z-index: 15;
+    }
+
+    .sliders {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .slider-item {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .slider-item label {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .slider-item label span { color: var(--accent-hot); font-weight: 600; }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 4px;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+    }
+
+    .btn-action {
+      flex: 1;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-action:hover { background: rgba(255, 255, 255, 0.15); }
+    .btn-action.rec-on {
+      background: rgba(239, 68, 68, 0.28);
+      border-color: rgba(239, 68, 68, 0.65);
+      color: #fecaca;
+    }
+
+    #statusMsg {
+      font-size: 12px;
+      color: #fde68a;
+      min-height: 18px;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-wrap">
+    <video id="webcam" playsinline muted></video>
+    <canvas id="output"></canvas>
+
+    <div class="top-bar">
+      <div class="badge">
+        <span id="trackDot" class="dot"></span>
+        <span id="trackLabel">Ready</span>
+      </div>
+      <div class="badge" id="fpsBadge">-- FPS</div>
+    </div>
+
+    <div id="startOverlay" class="overlay-start">
+      <h1>Pixel Fire AR Filter</h1>
+      <p>Real-time head tracking dengan animasi api piksel prosedural, percikan fisika, dan bloom sinematik langsung di browser.</p>
+      <button id="startBtn" class="btn-primary">Aktifkan Kamera</button>
+      <div id="statusMsg"></div>
+    </div>
+
+    <div class="controls">
+      <div class="sliders">
+        <div class="slider-item">
+          <label>Pixel <span id="valPixel">16px</span></label>
+          <input id="slPixel" type="range" min="8" max="28" step="2" value="16" />
+        </div>
+        <div class="slider-item">
+          <label>Height <span id="valHeight">1.0x</span></label>
+          <input id="slHeight" type="range" min="0.6" max="1.6" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-item">
+          <label>Bloom <span id="valBloom">0.85</span></label>
+          <input id="slBloom" type="range" min="0.0" max="1.4" step="0.05" value="0.85" />
+        </div>
+      </div>
+      <div class="actions">
+        <button id="snapBtn" class="btn-action">📸 Snapshot</button>
+        <button id="recBtn" class="btn-action">🎥 Record</button>
+        <button id="flipBtn" class="btn-action">🔄 Flip</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/vision_bundle.mjs";
+
+    const video = document.getElementById("webcam");
+    const outCanvas = document.getElementById("output");
+    const outCtx = outCanvas.getContext("2d", { alpha: false });
+
+    const startOverlay = document.getElementById("startOverlay");
+    const startBtn = document.getElementById("startBtn");
+    const statusMsg = document.getElementById("statusMsg");
+    const trackDot = document.getElementById("trackDot");
+    const trackLabel = document.getElementById("trackLabel");
+    const fpsBadge = document.getElementById("fpsBadge");
+
+    const slPixel = document.getElementById("slPixel");
+    const slHeight = document.getElementById("slHeight");
+    const slBloom = document.getElementById("slBloom");
+    const valPixel = document.getElementById("valPixel");
+    const valHeight = document.getElementById("valHeight");
+    const valBloom = document.getElementById("valBloom");
+
+    const snapBtn = document.getElementById("snapBtn");
+    const recBtn = document.getElementById("recBtn");
+    const flipBtn = document.getElementById("flipBtn");
+
+    let params = {
+      pixelSize: 16,
+      flameHeight: 1.0,
+      bloom: 0.85,
+      mirror: true,
+    };
+
+    slPixel.addEventListener("input", () => {
+      params.pixelSize = Number(slPixel.value);
+      valPixel.textContent = `${params.pixelSize}px`;
+    });
+    slHeight.addEventListener("input", () => {
+      params.flameHeight = Number(slHeight.value);
+      valHeight.textContent = `${params.flameHeight.toFixed(2)}x`;
+    });
+    slBloom.addEventListener("input", () => {
+      params.bloom = Number(slBloom.value);
+      valBloom.textContent = params.bloom.toFixed(2);
+    });
+    flipBtn.addEventListener("click", () => {
+      params.mirror = !params.mirror;
+    });
+
+    // Offscreen canvases for crisp pixel fire + smooth bloom pass
+    const fireCanvas = document.createElement("canvas");
+    const fireCtx = fireCanvas.getContext("2d");
+    const glowCanvas = document.createElement("canvas");
+    const glowCtx = glowCanvas.getContext("2d");
+
+    // Fast deterministic 3D value noise for real-time 60fps procedural fire
+    const PERM = new Uint8Array(512);
+    {
+      const p = new Uint8Array(256);
+      for (let i = 0; i < 256; i++) p[i] = i;
+      let s = 1337;
+      for (let i = 255; i > 0; i--) {
+        s = (s * 16807) % 2147483647;
+        const j = s % (i + 1);
+        const tmp = p[i]; p[i] = p[j]; p[j] = tmp;
+      }
+      for (let i = 0; i < 512; i++) PERM[i] = p[i & 255];
+    }
+
+    function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+    function hash3(ix, iy, iz) {
+      return PERM[(PERM[(PERM[ix & 255] + (iy & 255)) & 255] + (iz & 255)) & 255] / 255;
+    }
+    function noise3(x, y, z) {
+      const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+      const fx = fade(x - ix), fy = fade(y - iy), fz = fade(z - iz);
+      const c000 = hash3(ix, iy, iz), c100 = hash3(ix + 1, iy, iz);
+      const c010 = hash3(ix, iy + 1, iz), c110 = hash3(ix + 1, iy + 1, iz);
+      const c001 = hash3(ix, iy, iz + 1), c101 = hash3(ix + 1, iy, iz + 1);
+      const c011 = hash3(ix, iy + 1, iz + 1), c111 = hash3(ix + 1, iy + 1, iz + 1);
+      const c00 = c000 + (c100 - c000) * fx;
+      const c10 = c010 + (c110 - c010) * fx;
+      const c01 = c001 + (c101 - c001) * fx;
+      const c11 = c011 + (c111 - c011) * fx;
+      const c0 = c00 + (c10 - c00) * fy;
+      const c1 = c01 + (c11 - c01) * fy;
+      return c0 + (c1 - c0) * fz;
+    }
+    function fbm3(x, y, z) {
+      return (
+        0.54 * noise3(x, y, z) +
+        0.30 * noise3(x * 2.05, y * 2.05, z * 2.05) +
+        0.16 * noise3(x * 4.1, y * 4.1, z * 4.1)
+      );
+    }
+
+    // Map heat [0..1.3] -> sRGB RGBA matching our Polaroid/Pillow pixel fire look
+    function heatToColor(h) {
+      if (h < 0.16) return null;
+      let r, g, b, a;
+      if (h >= 0.86) {
+        // Creamy pure ivory-white core
+        const k = Math.min(1, (h - 0.86) / 0.35);
+        r = 255;
+        g = Math.round(248 + 7 * k);
+        b = Math.round(215 + 38 * k);
+        a = 1.0;
+      } else if (h >= 0.56) {
+        // Bright butter yellow -> ivory white
+        const k = (h - 0.56) / 0.30;
+        r = 255;
+        g = Math.round(214 + 34 * k);
+        b = Math.round(62 + 153 * k);
+        a = 1.0;
+      } else if (h >= 0.34) {
+        // Golden amber -> butter yellow
+        const k = (h - 0.34) / 0.22;
+        r = 255;
+        g = Math.round(135 + 79 * k);
+        b = Math.round(18 + 44 * k);
+        a = 0.88 + 0.12 * k;
+      } else {
+        // Translucent honey-orange pixel tips
+        const k = (h - 0.16) / 0.18;
+        r = Math.round(225 + 30 * k);
+        g = Math.round(72 + 63 * k);
+        b = Math.round(6 + 12 * k);
+        a = 0.36 + 0.52 * k;
+      }
+      return `rgba(${r},${g},${b},${a.toFixed(3)})`;
+    }
+
+    // Persistent world-space pixel sparks with head-motion inertia!
+    const sparks = [];
+    function updateSparks(dt, head, tNow) {
+      if (head.visible) {
+        // Spawn 2-4 sparks per frame along upper flame crown
+        const count = 2 + Math.floor(Math.random() * 2);
+        for (let i = 0; i < count; i++) {
+          const u = (Math.random() * 2 - 1) * 0.78;
+          const arch = Math.max(0.2, 1 - (u / 0.86) ** 2);
+          const localX = u * head.width * 0.55;
+          const localY = -(0.22 + Math.random() * 0.55) * head.width * params.flameHeight * arch;
+          const cos = Math.cos(head.roll), sin = Math.sin(head.roll);
+          const sx = head.crownX + localX * cos - localY * sin;
+          const sy = head.crownY + localX * sin + localY * cos;
+
+          sparks.push({
+            x: sx,
+            y: sy,
+            // Inherit a fraction of head velocity so sparks trail smoothly when shaking head!
+            vx: head.vx * 0.32 + (Math.random() * 2 - 1) * 48 + u * 20,
+            vy: head.vy * 0.20 - (140 + Math.random() * 170) * params.flameHeight,
+            age: 0,
+            life: 0.30 + Math.random() * 0.55,
+            heat0: 0.34 + Math.random() * 0.45,
+            phase: Math.random() * 6.283,
+          });
+        }
+      }
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.age += dt;
+        if (sp.age >= sp.life) {
+          sparks.splice(i, 1);
+          continue;
+        }
+        const sway = Math.sin(tNow * 9 + sp.phase + sp.y * 0.02) * 55;
+        sp.x += (sp.vx + sway) * dt;
+        sp.y += sp.vy * dt;
+        sp.vx *= 0.96;
+        sp.vy -= 40 * dt; // upward buoyancy
+      }
+      if (sparks.length > 140) sparks.splice(0, sparks.length - 140);
+    }
+
+    // Tracked smoothed head state
+    const head = {
+      visible: false,
+      crownX: 0, crownY: 0,
+      foreheadX: 0, foreheadY: 0,
+      width: 220,
+      roll: 0,
+      vx: 0, vy: 0,
+      lastSeen: 0,
+    };
+
+    let faceLandmarker = null;
+    let running = false;
+    let lastVideoTime = -1;
+    let lastFrameTs = performance.now();
+    let fpsCounter = 0;
+    let fpsTimer = performance.now();
+
+    function drawPixelFire(W, H, tNow) {
+      fireCtx.clearRect(0, 0, W, H);
+      const bs = params.pixelSize;
+
+      if (head.visible) {
+        const halfW = head.width * 0.62;
+        const maxFlameH = head.width * 0.96 * params.flameHeight;
+        const cos = Math.cos(-head.roll);
+        const sin = Math.sin(-head.roll);
+
+        // Bounding box around head crown in screen pixels
+        const pad = halfW * 1.45 + maxFlameH;
+        const x0 = Math.max(0, Math.floor((head.crownX - pad) / bs) * bs);
+        const x1 = Math.min(W, Math.ceil((head.crownX + pad) / bs) * bs);
+        const y0 = Math.max(0, Math.floor((head.crownY - maxFlameH * 1.35) / bs) * bs);
+        const y1 = Math.min(H, Math.ceil((head.crownY + head.width * 0.45) / bs) * bs);
+
+        // World-locked grid origin shifted smoothly with head crown so squares stay locked on head!
+        const ox = ((head.crownX % bs) + bs) % bs;
+        const oy = ((head.crownY % bs) + bs) % bs;
+
+        for (let gy = y0 - bs; gy <= y1; gy += bs) {
+          const cy = gy + oy + bs * 0.5;
+          for (let gx = x0 - bs; gx <= x1; gx += bs) {
+            const cx = gx + ox + bs * 0.5;
+
+            // Transform cell center into head-local coordinates (aligned with head roll)
+            const dx = cx - head.crownX;
+            const dy = cy - head.crownY;
+            const lx = dx * cos - dy * sin;
+            const ly = dx * sin + dy * cos; // negative = above crown
+
+            const u = lx / halfW;
+            if (Math.abs(u) > 0.92) continue;
+
+            // Curved head crown contour: highest at center (u=0), curving down around temples
+            const crownContourY = (u * u) * head.width * 0.22;
+            const hAbove = crownContourY - ly; // positive going up above head
+            if (hAbove < -head.width * 0.08 || hAbove > maxFlameH * 1.32) continue;
+
+            const archBase = Math.pow(Math.max(0, 1 - (u / 0.84) ** 2), 1.15);
+            if (archBase <= 0.01) continue;
+
+            // Asymmetric multi-plume wave
+            const plumeNoise = fbm3(u * 2.4 + 1.5, tNow * 2.1, 3.7);
+            const plumeWave = 0.35 + 0.78 * plumeNoise + 0.18 * Math.sin(u * 6.0 + tNow * 4.5);
+            const colMaxH = maxFlameH * (0.42 + 0.65 * Math.min(1.3, plumeWave)) * archBase;
+
+            // Upward-advected domain-warped turbulence
+            const nx = lx * (0.012 / (head.width / 240));
+            const ny = ly * (0.010 / (head.width / 240)) + tNow * 2.7;
+            const nz = tNow * 1.25;
+
+            const hNorm = Math.max(0, Math.min(1.5, hAbove / Math.max(colMaxH, 30)));
+            const wx = (noise3(nx * 1.2 + 3.1, ny * 0.9, nz) - 0.5) * 1.8 * hNorm;
+            const turb = fbm3(nx * 1.45 + wx, ny * 1.15, nz * 1.3);
+            const fine = noise3(nx * 3.8 + wx, ny * 3.2 + tNow * 5.0, nz * 2.5);
+
+            const bottomJitter = (-4 - 16 * turb) * archBase;
+            if (hAbove < bottomJitter) continue;
+
+            const bottomRamp = Math.min(1, (hAbove - bottomJitter) / Math.max(14, bs * 1.1));
+            const rawVert = 1 - Math.max(0, hAbove) / Math.max(colMaxH, 1);
+            const vertDecay = Math.max(0, Math.min(1, rawVert));
+
+            const coreBoost = Math.pow(vertDecay, 1.20) * (0.92 + 0.25 * archBase);
+            const tipEnv = Math.pow(Math.max(0, Math.min(1, (rawVert + 0.26) * 1.35)), 0.75);
+            const tongueMod = (turb - 0.44) * 1.25 * (0.28 + 0.92 * (1 - vertDecay)) * tipEnv;
+            const fineMod = (fine - 0.5) * 0.32 * (0.25 + 0.75 * (1 - vertDecay)) * tipEnv;
+
+            const heat = (coreBoost + tongueMod + fineMod) * bottomRamp * Math.min(1, archBase * 2.1);
+            const col = heatToColor(heat);
+            if (col) {
+              fireCtx.fillStyle = col;
+              fireCtx.fillRect(Math.round(gx + ox), Math.round(gy + oy), bs, bs);
+            }
+          }
+        }
+      }
+
+      // Draw world-space pixel sparks snapped to pixel blocks!
+      for (const sp of sparks) {
+        const ageFrac = sp.age / sp.life;
+        const flicker = 0.82 + 0.18 * Math.sin(tNow * 24 + sp.phase);
+        const heat = sp.heat0 * Math.pow(1 - ageFrac, 1.1) * flicker;
+        const col = heatToColor(heat);
+        if (!col) continue;
+        const sx = Math.floor(sp.x / bs) * bs;
+        const sy = Math.floor(sp.y / bs) * bs;
+        fireCtx.fillStyle = col;
+        fireCtx.fillRect(sx, sy, bs, bs);
+      }
+    }
+
+    function renderLoop(now) {
+      if (!running) return;
+      requestAnimationFrame(renderLoop);
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTs) / 1000));
+      lastFrameTs = now;
+      const tNow = now / 1000;
+
+      // FPS counter
+      fpsCounter++;
+      if (now - fpsTimer >= 500) {
+        fpsBadge.textContent = `${Math.round((fpsCounter * 1000) / (now - fpsTimer))} FPS`;
+        fpsCounter = 0;
+        fpsTimer = now;
+      }
+
+      if (video.readyState < 2) return;
+
+      const W = outCanvas.width;
+      const H = outCanvas.height;
+      const vw = video.videoWidth || W, vh = video.videoHeight || H;
+      const scale = Math.max(W / vw, H / vh);
+      const dw = vw * scale, dh = vh * scale;
+      const dx = (W - dw) * 0.5, dy = (H - dh) * 0.5;
+
+      // 1. Run MediaPipe FaceLandmarker on new video frames
+      if (faceLandmarker && video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        const res = faceLandmarker.detectForVideo(video, now);
+        if (res.faceLandmarks && res.faceLandmarks.length > 0) {
+          const lm = res.faceLandmarks[0];
+          // Map normalized video coordinates through exact cover-crop + mirror transform
+          const mapX = (nx) => {
+            const sx = dx + nx * dw;
+            return params.mirror ? W - sx : sx;
+          };
+          const mapY = (ny) => dy + ny * dh;
+
+          const topForehead = { x: mapX(lm[10].x), y: mapY(lm[10].y) };
+          const chin = { x: mapX(lm[152].x), y: mapY(lm[152].y) };
+          const templeA = { x: mapX(lm[234].x), y: mapY(lm[234].y) };
+          const templeB = { x: mapX(lm[454].x), y: mapY(lm[454].y) };
+
+          // Keep left->right screen order consistent regardless of mirror flip so roll stays near 0
+          const screenLeft = templeA.x <= templeB.x ? templeA : templeB;
+          const screenRight = templeA.x <= templeB.x ? templeB : templeA;
+          const dxT = screenRight.x - screenLeft.x;
+          const dyT = screenRight.y - screenLeft.y;
+          const faceW = Math.hypot(dxT, dyT);
+          const roll = Math.atan2(dyT, dxT);
+
+          // Up vector from chin to forehead
+          const ux = topForehead.x - chin.x;
+          const uy = topForehead.y - chin.y;
+          const faceH = Math.hypot(ux, uy);
+          const upX = ux / Math.max(faceH, 1);
+          const upY = uy / Math.max(faceH, 1);
+
+          // Extrapolate slightly above forehead (#10) to sit cleanly along top of hair/head crown
+          const targetCrownX = topForehead.x + upX * faceH * 0.16;
+          const targetCrownY = topForehead.y + upY * faceH * 0.16;
+
+          const prevX = head.crownX;
+          const prevY = head.crownY;
+          const alpha = head.visible ? 0.42 : 1.0;
+
+          head.crownX = head.visible ? head.crownX + (targetCrownX - head.crownX) * alpha : targetCrownX;
+          head.crownY = head.visible ? head.crownY + (targetCrownY - head.crownY) * alpha : targetCrownY;
+          head.foreheadX = topForehead.x;
+          head.foreheadY = topForehead.y;
+          head.width = head.visible ? head.width + (faceW - head.width) * 0.35 : faceW;
+          head.roll = head.visible ? head.roll + (roll - head.roll) * 0.35 : roll;
+
+          if (head.visible) {
+            head.vx = head.vx * 0.6 + ((head.crownX - prevX) / dt) * 0.4;
+            head.vy = head.vy * 0.6 + ((head.crownY - prevY) / dt) * 0.4;
+          }
+          head.visible = true;
+          head.lastSeen = now;
+          trackDot.classList.add("active");
+          trackLabel.textContent = "Head Tracked";
+        } else if (now - head.lastSeen > 300) {
+          head.visible = false;
+          trackDot.classList.remove("active");
+          trackLabel.textContent = "Mencari Wajah...";
+        }
+      }
+
+      // 2. Draw camera background (cover crop to canvas aspect ratio)
+
+      outCtx.save();
+      if (params.mirror) {
+        outCtx.translate(W, 0);
+        outCtx.scale(-1, 1);
+      }
+      outCtx.drawImage(video, dx, dy, dw, dh);
+      outCtx.restore();
+
+      // 3. Update physics sparks & render crisp pixel fire
+      updateSparks(dt, head, tNow);
+      drawPixelFire(W, H, tNow);
+
+      // 4. Interactive warm light spill on forehead/hairline
+      if (head.visible && params.bloom > 0.02) {
+        const flicker = 0.88 + 0.12 * Math.sin(tNow * 22.0);
+        const spillR = head.width * 0.95;
+        const grad = outCtx.createRadialGradient(
+          head.foreheadX, head.foreheadY - head.width * 0.08, 4,
+          head.foreheadX, head.foreheadY + head.width * 0.12, spillR
+        );
+        const intensity = 0.28 * params.bloom * flicker;
+        grad.addColorStop(0, `rgba(255, 198, 72, ${intensity.toFixed(3)})`);
+        grad.addColorStop(0.5, `rgba(255, 128, 22, ${(intensity * 0.45).toFixed(3)})`);
+        grad.addColorStop(1, "rgba(255, 90, 0, 0)");
+        outCtx.save();
+        outCtx.globalCompositeOperation = "screen";
+        outCtx.fillStyle = grad;
+        outCtx.fillRect(0, 0, W, H);
+        outCtx.restore();
+      }
+
+      // 5. Wide dreamy golden-amber Bloom + Tight Halation + Crisp Pixel Fire
+      if (params.bloom > 0.02) {
+        const gw = glowCanvas.width, gh = glowCanvas.height;
+        glowCtx.clearRect(0, 0, gw, gh);
+        glowCtx.drawImage(fireCanvas, 0, 0, gw, gh);
+
+        outCtx.save();
+        outCtx.globalCompositeOperation = "screen";
+
+        // Wide warm atmospheric Fog Glow
+        outCtx.globalAlpha = Math.min(1.0, 0.58 * params.bloom);
+        outCtx.filter = "blur(34px) saturate(1.35)";
+        outCtx.drawImage(glowCanvas, 0, 0, W, H);
+
+        // Tight hot creamy Bloom
+        outCtx.globalAlpha = Math.min(1.0, 0.48 * params.bloom);
+        outCtx.filter = "blur(10px) brightness(1.15)";
+        outCtx.drawImage(fireCanvas, 0, 0, W, H);
+
+        outCtx.restore();
+      }
+
+      // Crisp pixel fire blocks on top
+      outCtx.save();
+      outCtx.globalCompositeOperation = "source-over";
+      outCtx.drawImage(fireCanvas, 0, 0);
+      outCtx.restore();
+    }
+
+    async function startCamera() {
+      startBtn.disabled = true;
+      statusMsg.textContent = "Memuat model deteksi wajah MediaPipe...";
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 1280 }, frameRate: { ideal: 60 } },
+          audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+
+        const W = 540;
+        const H = 960;
+        outCanvas.width = W;
+        outCanvas.height = H;
+        fireCanvas.width = W;
+        fireCanvas.height = H;
+        glowCanvas.width = Math.round(W / 4);
+        glowCanvas.height = Math.round(H / 4);
+
+        const filesetResolver = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.18/wasm"
+        );
+        faceLandmarker = await FaceLandmarker.createFromOptions(filesetResolver, {
+          baseOptions: {
+            modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            delegate: "GPU",
+          },
+          runningMode: "VIDEO",
+          numFaces: 1,
+        });
+
+        startOverlay.classList.add("hidden");
+        running = true;
+        lastFrameTs = performance.now();
+        requestAnimationFrame(renderLoop);
+      } catch (err) {
+        console.error(err);
+        statusMsg.textContent = `Gagal memulai kamera/model: ${err.message}. Pastikan dijalankan lewat localhost / HTTPS.`;
+        startBtn.disabled = false;
+      }
+    }
+
+    startBtn.addEventListener("click", startCamera);
+
+    // Snapshot PNG download
+    snapBtn.addEventListener("click", () => {
+      const link = document.createElement("a");
+      link.download = `pixel-fire-ar-${Date.now()}.png`;
+      link.href = outCanvas.toDataURL("image/png");
+      link.click();
+    });
+
+    // Video Recording (WebM)
+    let recorder = null;
+    let recChunks = [];
+    recBtn.addEventListener("click", () => {
+      if (!recorder) {
+        const stream = outCanvas.captureStream(30);
+        const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+          ? "video/webm;codecs=vp9"
+          : "video/webm";
+        recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+        recChunks = [];
+        recorder.ondataavailable = (e) => { if (e.data.size > 0) recChunks.push(e.data); };
+        recorder.onstop = () => {
+          const blob = new Blob(recChunks, { type: mime });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `pixel-fire-ar-${Date.now()}.webm`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        };
+        recorder.start();
+        recBtn.textContent = "⏹ Stop Rec";
+        recBtn.classList.add("rec-on");
+        trackDot.classList.add("recording");
+      } else {
+        recorder.stop();
+        recorder = null;
+        recBtn.textContent = "🎥 Record";
+        recBtn.classList.remove("rec-on");
+        trackDot.classList.remove("recording");
+      }
+    });
+  </script>
+</body>
+</html>

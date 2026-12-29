@@ -49,17 +49,39 @@ blender --background --python scripts/track_and_sim.py -- --input IMG_3776.MOV -
 blender --background --python scripts/render_comp.py -- --build-dir build --preview
 ```
 
+## TikTok Effect House Pack (`effect_house_pack/`)
+
+Ready-to-import procedural shader & particle VFX assets (~122 KB total) to build a real-time **Head-Tracking Pixel Fire** filter in **TikTok Effect House**:
+
+- **Guide:** [`effect_house_pack/EFFECT_HOUSE_GUIDE.md`](effect_house_pack/EFFECT_HOUSE_GUIDE.md)
+- **Textures:** Seamless 3-channel fire noise, head-crown arch mask, crisp square pixel spark sprite, and forehead light-spill gradient.
+
+## Live WebAR Face Filter (`web_ar/`)
+
+Test the real-time head-tracking pixel fire filter directly in your browser using **MediaPipe Face Landmarker** + procedural pixel fire + physics sparks + bloom:
+
+```bash
+python3 -m http.server 8000
+# Open http://localhost:8000/web_ar/ in Chrome/Safari
+```
+
 ## Project Structure
 
 ```text
 .
 ├── assets/
-│   └── preview.jpg          # 3-frame preview strip from final output
+│   └── preview.jpg                    # 3-frame preview strip from final output
+├── effect_house_pack/
+│   ├── EFFECT_HOUSE_GUIDE.md          # Step-by-step TikTok Effect House shader + VFX guide
+│   ├── generate_textures.py           # Procedural texture generator script
+│   └── textures/                      # Lightweight textures ready to import (~122 KB)
+├── web_ar/
+│   └── index.html                     # Live webcam MediaPipe + Pixel Fire AR filter
 ├── scripts/
-│   ├── track_and_sim.py     # Pillow tracking, HDR pixel fire & light spill generator
-│   └── render_comp.py       # Blender 5.3 Linear HDR Compositor script
-├── run_pipeline.sh          # One-command end-to-end render pipeline
-├── IMG_3776.MOV             # Original handheld footage
-├── IMG_3776_pixel_fire.mp4  # Final rendered VFX video (60fps)
+│   ├── track_and_sim.py               # Pillow tracking, HDR pixel fire & light spill generator
+│   └── render_comp.py                 # Blender 5.3 Linear HDR Compositor script
+├── run_pipeline.sh                    # One-command end-to-end render pipeline
+├── IMG_3776.MOV                       # Original handheld footage
+├── IMG_3776_pixel_fire.mp4            # Final rendered VFX video (60fps)
 └── README.md
 ```
