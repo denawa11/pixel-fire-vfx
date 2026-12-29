@@ -1,0 +1,10 @@
+# Ignore intermediate render artifacts & caches
+build/
+__pycache__/
+*.pyc
+*.exr
+*.npz
+.DS_Store
+
+# Keep personal screen recordings local (not committed)
+Screen Recording*.mov
