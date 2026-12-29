@@ -206,21 +206,6 @@
     const glowCanvas = document.createElement("canvas");
     const glowCtx = glowCanvas.getContext("2d");
 
-    // Offscreen buffers for clean TikTok/IG-style skin smoothing & brightening
-    const smoothCanvas = document.createElement("canvas");
-    const smoothCtx = smoothCanvas.getContext("2d");
-    const faceLayerCanvas = document.createElement("canvas");
-    const faceLayerCtx = faceLayerCanvas.getContext("2d");
-    const maskCanvas = document.createElement("canvas");
-    const maskCtx = maskCanvas.getContext("2d");
-
-    // MediaPipe 468-landmark contours for precision skin-only beauty pass
-    const FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
-    const LEFT_EYE = [33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7];
-    const RIGHT_EYE = [362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382];
-    const LIPS = [61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146];
-    let latestLandmarks = null;
-
     const pixelSteps = [12, 16, 22];
     let pixelIdx = 1;
     let mode = "photo";
@@ -435,92 +420,11 @@
         fireCanvas.height = H;
         glowCanvas.width = Math.max(1, Math.round(W / 4));
         glowCanvas.height = Math.max(1, Math.round(H / 4));
-        smoothCanvas.width = Math.max(1, Math.round(W / 5));
-        smoothCanvas.height = Math.max(1, Math.round(H / 5));
-        faceLayerCanvas.width = W;
-        faceLayerCanvas.height = H;
-        maskCanvas.width = W;
-        maskCanvas.height = H;
       }
       // Only use cover if video orientation matches screen orientation (avoids 3x zoom!)
       const videoPortrait = vh >= vw;
       const screenPortrait = window.innerHeight >= window.innerWidth;
       outCanvas.classList.toggle("fill", videoPortrait === screenPortrait);
-    }
-
-    function tracePoly(ctx, lm, indices, W, H) {
-      ctx.beginPath();
-      for (let i = 0; i < indices.length; i++) {
-        const pt = lm[indices[i]];
-        const x = (mirror ? 1 - pt.x : pt.x) * W;
-        const y = pt.y * H;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
-    }
-
-    function applySkinBeautyPass(W, H) {
-      // 1. Clean bright airy lift across frame (keeps neck & lighting cohesive with brightened face)
-      outCtx.save();
-      outCtx.globalCompositeOperation = "screen";
-      outCtx.fillStyle = "rgba(255, 250, 253, 0.09)";
-      outCtx.fillRect(0, 0, W, H);
-      outCtx.restore();
-
-      if (!latestLandmarks || !head.visible) return;
-      const lm = latestLandmarks;
-
-      // 2. Downscale current frame -> smooth skin buffer (fast GPU-friendly pore smoothing)
-      smoothCtx.imageSmoothingEnabled = true;
-      smoothCtx.imageSmoothingQuality = "high";
-      smoothCtx.drawImage(outCanvas, 0, 0, smoothCanvas.width, smoothCanvas.height);
-
-      // 3. Build brightened, clean, fairer skin layer
-      faceLayerCtx.save();
-      faceLayerCtx.globalCompositeOperation = "source-over";
-      faceLayerCtx.clearRect(0, 0, W, H);
-      faceLayerCtx.filter = "brightness(1.13) contrast(0.95) saturate(0.86)";
-      faceLayerCtx.drawImage(smoothCanvas, 0, 0, W, H);
-      faceLayerCtx.filter = "none";
-
-      // Soft cool-ivory pearl lift (removes dull yellow cast -> bright fair TikTok/IG glow)
-      faceLayerCtx.globalCompositeOperation = "screen";
-      faceLayerCtx.fillStyle = "rgba(255, 247, 252, 0.16)";
-      faceLayerCtx.fillRect(0, 0, W, H);
-      faceLayerCtx.restore();
-
-      // 4. Build feathered skin mask: include face oval, cut out eyes & lips so they stay sharp!
-      maskCtx.save();
-      maskCtx.clearRect(0, 0, W, H);
-      maskCtx.globalCompositeOperation = "source-over";
-      maskCtx.filter = "blur(10px)";
-      maskCtx.fillStyle = "#fff";
-      tracePoly(maskCtx, lm, FACE_OVAL, W, H);
-      maskCtx.fill();
-
-      // Cut out eyes and lips so eyes/lashes/lips remain crisp & vivid
-      maskCtx.globalCompositeOperation = "destination-out";
-      maskCtx.filter = "blur(4px)";
-      tracePoly(maskCtx, lm, LEFT_EYE, W, H);
-      maskCtx.fill();
-      tracePoly(maskCtx, lm, RIGHT_EYE, W, H);
-      maskCtx.fill();
-      tracePoly(maskCtx, lm, LIPS, W, H);
-      maskCtx.fill();
-      maskCtx.restore();
-
-      // Apply skin mask to brightened smooth face layer
-      faceLayerCtx.save();
-      faceLayerCtx.globalCompositeOperation = "destination-in";
-      faceLayerCtx.drawImage(maskCanvas, 0, 0);
-      faceLayerCtx.restore();
-
-      // 5. Blend clean fair skin smoothly onto camera frame (preserves natural micro-detail)
-      outCtx.save();
-      outCtx.globalAlpha = 0.64;
-      outCtx.drawImage(faceLayerCanvas, 0, 0);
-      outCtx.restore();
     }
 
     function renderLoop(now) {
@@ -543,7 +447,6 @@
         const res = faceLandmarker.detectForVideo(video, now);
         if (res.faceLandmarks && res.faceLandmarks.length > 0) {
           const lm = res.faceLandmarks[0];
-          latestLandmarks = lm;
           const mapX = (nx) => (mirror ? 1 - nx : nx) * W;
           const mapY = (ny) => ny * H;
 
@@ -582,22 +485,17 @@
           head.lastSeen = now;
         } else if (now - head.lastSeen > 280) {
           head.visible = false;
-          latestLandmarks = null;
         }
       }
 
-      // 2. Draw full un-cropped camera frame 1:1 with clean bright base exposure
+      // 2. Draw full un-cropped camera frame 1:1
       outCtx.save();
-      outCtx.filter = "brightness(1.07) contrast(1.02) saturate(0.95)";
       if (mirror) {
         outCtx.translate(W, 0);
         outCtx.scale(-1, 1);
       }
       outCtx.drawImage(video, 0, 0, W, H);
       outCtx.restore();
-
-      // 2b. TikTok/IG-style clean, fair & bright skin beauty pass (keeps eyes & lips sharp)
-      applySkinBeautyPass(W, H);
 
       // 3. Fire + sparks
       updateSparks(dt, tNow);
